@@ -1,5 +1,6 @@
 import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
+import { env } from './core/config/env';
 import { authRouter } from './modules/auth/auth.routes';
 import { platformRouter } from './modules/platforms/platform.routes';
 import { jobRouter } from './modules/jobs/job.routes';
@@ -17,8 +18,14 @@ export class App {
   }
 
   private configureMiddlewares(): void {
-    this.app.use(cors());
-    this.app.use(express.json());
+    this.app.disable('x-powered-by');
+    this.app.use(
+      cors({
+        origin: env.CORS_ORIGINS.length > 0 ? env.CORS_ORIGINS : false,
+        credentials: true,
+      })
+    );
+    this.app.use(express.json({ limit: '50kb' }));
   }
 
   private configureRoutes(): void {

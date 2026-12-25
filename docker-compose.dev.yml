@@ -1,3 +1,5 @@
+name: loker-manajemen-dev
+
 services:
   # 1. Database PostgreSQL 16
   postgres:
@@ -5,15 +7,15 @@ services:
     container_name: loker_postgres_dev
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres_dev_password}
-      POSTGRES_DB: ${DB_NAME:-loker_tracker_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-loker_tracker_dev}
     ports:
-      - "${DB_PORT:-5434}:5432"
+      - "${POSTGRES_HOST_PORT:-5434}:5432"
     volumes:
       - postgres_dev_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-loker_tracker_dev}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-loker_tracker_dev}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -30,11 +32,10 @@ services:
     environment:
       NODE_ENV: development
       PORT: ${BACKEND_PORT:-4000}
-      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres_dev_password}@postgres:5432/${DB_NAME:-loker_tracker_dev}?schema=public
-      JWT_SECRET: ${JWT_SECRET:-super_secret_jwt_key_dev_minimum_32_characters_long}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres_dev_password}@postgres:5432/${POSTGRES_DB:-loker_tracker_dev}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib diisi di file .env (minimal 32 karakter)}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
-      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:-super_secret_refresh_key_dev_minimum_32_chars}
-      REFRESH_TOKEN_EXPIRES_IN: ${REFRESH_TOKEN_EXPIRES_IN:-7d}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     volumes:
@@ -54,7 +55,7 @@ services:
     container_name: loker_frontend_dev
     restart: unless-stopped
     environment:
-      VITE_API_BASE_URL: /api
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
     volumes:
@@ -72,4 +73,3 @@ volumes:
 networks:
   loker_dev_net:
     driver: bridge
-

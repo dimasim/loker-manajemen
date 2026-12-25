@@ -4,8 +4,9 @@ build
 .git
 .gitignore
 .env
-.env.development
-.env.production
+.env.*
+frontend/.env*
+backend/.env*
 README.md
 docs
 pg_data

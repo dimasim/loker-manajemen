@@ -5,6 +5,7 @@ import { IAuthService, IUserRepository, AuthResult } from './auth.interface';
 import { RegisterDTO, LoginDTO } from './auth.schema';
 import { AuthenticatedUser, JwtTokenPayload } from '../../core/types/common.types';
 import { ConflictError, UnauthorizedError, NotFoundError } from '../../core/errors/app.error';
+import { env } from '../../core/config/env';
 
 export class AuthService implements IAuthService {
   private userRepository: IUserRepository;
@@ -14,8 +15,8 @@ export class AuthService implements IAuthService {
 
   constructor(userRepository: IUserRepository) {
     this.userRepository = userRepository;
-    this.jwtSecret = process.env.JWT_SECRET || 'super_secret_jwt_key_dev_minimum_32_characters_long';
-    this.jwtExpiresIn = process.env.JWT_EXPIRES_IN || '1d';
+    this.jwtSecret = env.JWT_SECRET;
+    this.jwtExpiresIn = env.JWT_EXPIRES_IN;
   }
 
   public async register(dto: RegisterDTO): Promise<AuthResult> {
@@ -98,6 +99,7 @@ export class AuthService implements IAuthService {
     };
 
     const options: SignOptions = {
+      algorithm: 'HS256',
       expiresIn: this.jwtExpiresIn as SignOptions['expiresIn'],
     };
 

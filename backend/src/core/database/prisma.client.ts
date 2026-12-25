@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { env } from '../config/env';
 
 export class DatabaseClient {
   private static instance: PrismaClient;
@@ -8,7 +9,7 @@ export class DatabaseClient {
   public static getInstance(): PrismaClient {
     if (!DatabaseClient.instance) {
       DatabaseClient.instance = new PrismaClient({
-        log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
+        log: env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
       });
     }
     return DatabaseClient.instance;

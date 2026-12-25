@@ -1,10 +1,8 @@
-import dotenv from 'dotenv';
-dotenv.config();
-
+import { env } from './core/config/env';
 import app from './app';
 import { DatabaseClient } from './core/database/prisma.client';
 
-const PORT = Number(process.env.PORT) || 4000;
+const PORT = env.PORT;
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 [Backend] Server berjalan di http://localhost:${PORT}`);

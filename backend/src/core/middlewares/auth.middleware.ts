@@ -4,6 +4,7 @@ import { RoleType } from '@prisma/client';
 import { JwtTokenPayload } from '../types/common.types';
 import { DatabaseClient } from '../database/prisma.client';
 import { UnauthorizedError, ForbiddenError } from '../errors/app.error';
+import { env } from '../config/env';
 
 export class AuthMiddleware {
   public static async authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -14,9 +15,10 @@ export class AuthMiddleware {
       }
 
       const token = authHeader.split(' ')[1];
-      const jwtSecret = process.env.JWT_SECRET || 'super_secret_jwt_key_dev_minimum_32_characters_long';
 
-      const decoded = jwt.verify(token, jwtSecret) as JwtTokenPayload;
+      const decoded = jwt.verify(token, env.JWT_SECRET, {
+        algorithms: ['HS256'],
+      }) as JwtTokenPayload;
 
       const prisma = DatabaseClient.getInstance();
       const user = await prisma.user.findUnique({

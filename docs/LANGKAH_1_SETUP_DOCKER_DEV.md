@@ -56,8 +56,8 @@ loker-manajemen/
 │   ├── SPESIFIKASI_PROYEK.md
 │   └── LANGKAH_1_SETUP_DOCKER_DEV.md
 │
-├── .env.example                    # Template variabel lingkungan
-├── .env.development               # Variabel lingkungan development lokal
+├── .env.example                    # Template variabel lingkungan (dev & prod)
+├── .env                            # Variabel lingkungan lokal (di-ignore Git)
 ├── .gitignore                      # Mengabaikan file sensitif & cache
 ├── docker-compose.dev.yml          # Orkestrasi Docker untuk Development
 ├── docker-compose.prod.yml         # Orkestrasi Docker untuk Production
@@ -77,8 +77,7 @@ node_modules/
 
 # Lingkungan & Rahasia
 .env
-.env.development
-.env.production
+.env.*
 !.env.example
 
 # Build Artifacts
@@ -107,33 +106,32 @@ yarn-debug.log*
 Semua service membaca konfigurasi dari file `.env`:
 ```env
 # ============================================
-# LINGKUNGAN / ENVIRONMENT
+# LINGKUNGAN & PORTS
 # ============================================
 NODE_ENV=development
+BACKEND_PORT=4000
+FRONTEND_PORT=5173
+POSTGRES_HOST_PORT=5434
 
 # ============================================
 # DATABASE (PostgreSQL 16)
 # ============================================
-DB_USER=postgres
-DB_PASSWORD=postgres_dev_password
-DB_NAME=loker_tracker_dev
-DB_PORT=5432
-DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@postgres:${DB_PORT}/${DB_NAME}?schema=public
+POSTGRES_USER=loker_user
+POSTGRES_PASSWORD=CHANGE_ME_STRONG_DB_PASSWORD
+POSTGRES_DB=loker_tracker
+DATABASE_URL=postgresql://loker_user:CHANGE_ME_STRONG_DB_PASSWORD@localhost:5434/loker_tracker?schema=public
 
 # ============================================
-# BACKEND API (Express.js)
+# BACKEND AUTH & SECURITY
 # ============================================
-BACKEND_PORT=4000
-JWT_SECRET=super_secret_jwt_key_dev_minimum_32_characters_long
+JWT_SECRET=CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_HEX_64_MIN_32_CHARS
 JWT_EXPIRES_IN=1d
-REFRESH_TOKEN_SECRET=super_secret_refresh_key_dev_minimum_32_chars
-REFRESH_TOKEN_EXPIRES_IN=7d
+CORS_ORIGINS=http://localhost:5173
 
 # ============================================
 # FRONTEND CLIENT (Vue 3 / Vite)
 # ============================================
-FRONTEND_PORT=5173
-VITE_API_BASE_URL=http://localhost:4000/api
+VITE_API_BASE_URL=/api
 ```
 
 ---
@@ -204,15 +202,15 @@ services:
     container_name: loker_postgres_dev
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres_dev_password}
-      POSTGRES_DB: ${DB_NAME:-loker_tracker_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-loker_tracker_dev}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "${POSTGRES_HOST_PORT:-5434}:5432"
     volumes:
       - postgres_dev_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-loker_tracker_dev}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-loker_tracker_dev}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -229,9 +227,10 @@ services:
     environment:
       NODE_ENV: development
       PORT: ${BACKEND_PORT:-4000}
-      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres_dev_password}@postgres:5432/${DB_NAME:-loker_tracker_dev}?schema=public
-      JWT_SECRET: ${JWT_SECRET:-super_secret_jwt_key_dev_minimum_32_characters_long}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres_dev_password}@postgres:5432/${POSTGRES_DB:-loker_tracker_dev}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib diisi di file .env (minimal 32 karakter)}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     volumes:
@@ -251,7 +250,7 @@ services:
     container_name: loker_frontend_dev
     restart: unless-stopped
     environment:
-      VITE_API_BASE_URL: http://localhost:4000/api
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
     volumes:
@@ -289,7 +288,7 @@ Untuk mewujudkan arsitektur di atas, ikuti tahapan berikut:
    - Buat file `frontend/vite.config.ts`, `frontend/index.html`, dan `frontend/src/main.ts` sederhana.
    - Buat file `frontend/Dockerfile.dev` dan `frontend/.dockerignore`.
 4. **Penyusunan File Konfigurasi Lingkungan:**
-   - Buat `.env.example` dan salin ke `.env.development`.
+   - Buat `.env.example`, salin ke `.env`, dan ganti `JWT_SECRET` serta kredensial DB.
    - Buat `docker-compose.dev.yml` di root proyek.
 
 ---
