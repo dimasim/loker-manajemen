@@ -47,7 +47,7 @@ loker-manajemen/
 │   └── vite.config.ts
 │
 ├── docker/                         # Konfigurasi pendukung Docker
-│   ├── nginx/                      # Konfigurasi Nginx proxy (staging & prod)
+│   ├── nginx/                      # Konfigurasi Nginx proxy (production)
 │   │   └── default.conf
 │   └── postgres/                   # Script inisialisasi database (opsional)
 │       └── init.sql
@@ -60,7 +60,6 @@ loker-manajemen/
 ├── .env.development               # Variabel lingkungan development lokal
 ├── .gitignore                      # Mengabaikan file sensitif & cache
 ├── docker-compose.dev.yml          # Orkestrasi Docker untuk Development
-├── docker-compose.staging.yml      # Orkestrasi Docker untuk Staging
 ├── docker-compose.prod.yml         # Orkestrasi Docker untuk Production
 └── README.md
 ```
@@ -79,7 +78,6 @@ node_modules/
 # Lingkungan & Rahasia
 .env
 .env.development
-.env.staging
 .env.production
 !.env.example
 

@@ -1,11 +1,11 @@
-# Langkah 6: Docker Staging & Production Hardening
+# Langkah 6: Docker Production Hardening
 
 ## Overview
 
 Langkah ini mengubah aplikasi dari lingkungan development menjadi **production-ready** dengan:
 - Multi-stage Docker builds (backend & frontend)
 - Nginx sebagai reverse proxy + static file server
-- Docker Compose terpisah untuk staging dan production
+- Docker Compose terpisah antara development (`docker-compose.dev.yml`) dan production (`docker-compose.prod.yml`)
 - Security headers, Gzip compression, resource limits
 - Health checks di semua service
 - Non-root container users
@@ -18,8 +18,7 @@ Langkah ini mengubah aplikasi dari lingkungan development menjadi **production-r
 |------|-----------|
 | `backend/Dockerfile` | Multi-stage production build backend |
 | `frontend/Dockerfile` | Multi-stage production build frontend (Nginx) |
-| `docker/nginx/default.conf` | Nginx config (security headers + gzip) |
-| `docker-compose.staging.yml` | Stack staging (port 8080) |
+| `frontend/nginx/default.conf` | Nginx config (security headers + gzip + proxy API) |
 | `docker-compose.prod.yml` | Stack production (port 80) |
 | `.env.production` | Template environment variables production |
 
@@ -46,57 +45,6 @@ Internet
 ┌──────────────┐
 │ PostgreSQL 16 │  ← Database (tidak di-expose ke host)
 └──────────────┘
-```
-
----
-
-## Deploy ke Staging
-
-### 1. Siapkan Environment Variables
-
-Buat file `.env.staging` di root project:
-
-```bash
-cp .env.example .env.staging
-nano .env.staging
-```
-
-Isi minimal:
-```env
-POSTGRES_USER=loker_user
-POSTGRES_PASSWORD=password_staging_aman
-POSTGRES_DB=loker_db_staging
-JWT_SECRET=secret_staging_min_32_karakter
-JWT_EXPIRES_IN=7d
-```
-
-### 2. Build & Jalankan Stack Staging
-
-```bash
-# Build semua image dari source code
-docker compose -f docker-compose.staging.yml --env-file .env.staging up --build -d
-
-# Lihat status semua container
-docker compose -f docker-compose.staging.yml ps
-
-# Lihat logs backend
-docker compose -f docker-compose.staging.yml logs -f backend
-```
-
-### 3. Verifikasi Staging
-
-```bash
-# Health check API
-curl http://localhost:8080/api/health
-
-# Buka browser
-open http://localhost:8080
-```
-
-### 4. Stop Staging
-
-```bash
-docker compose -f docker-compose.staging.yml down
 ```
 
 ---
@@ -194,7 +142,7 @@ Stage 2 (runner): nginx:alpine-slim
 
 ## Nginx Configuration
 
-File: `docker/nginx/default.conf`
+File: `frontend/nginx/default.conf`
 
 **Fitur yang dikonfigurasi:**
 
@@ -212,33 +160,21 @@ File: `docker/nginx/default.conf`
 
 ---
 
-## Perbedaan Staging vs Production
-
-| Aspek | Staging | Production |
-|-------|---------|-----------|
-| Port | `8080` | `80` |
-| Restart | `unless-stopped` | `always` |
-| Memory limit backend | Tidak ada | 512MB |
-| Memory limit frontend | Tidak ada | 128MB |
-| CPU limit backend | Tidak ada | 0.75 core |
-| DB migrate | `migrate deploy` + `seed` | `migrate deploy` saja |
-| DB port ke host | Tidak di-expose | Tidak di-expose |
-| Log max size | Tidak ada | 20MB / 5 file |
-
----
-
 ## Perbedaan Development vs Production
 
-| Aspek | Development | Production |
+| Aspek | Development (`docker-compose.dev.yml`) | Production (`docker-compose.prod.yml`) |
 |-------|------------|-----------|
 | Backend source | Bind mount + `tsx watch` | Compiled `dist/server.js` |
-| Frontend source | Bind mount + Vite HMR | Nginx static files |
+| Frontend source | Bind mount + Vite HMR (`:5173`) | Nginx static files (`:80`) |
 | `/api` routing | Vite dev server proxy | Nginx reverse proxy |
-| Hot reload | ✅ | ❌ (tidak diperlukan) |
+| DB port ke host | Di-expose (`:5434`) | Tidak di-expose |
+| Restart policy | `unless-stopped` | `always` |
+| Hot reload | ✅ | ❌ |
 | Source maps | ✅ | ❌ |
 | Non-root user | ❌ | ✅ |
 | Gzip | ❌ | ✅ |
-| Resource limits | ❌ | ✅ |
+| Resource limits | ❌ | ✅ (Memory & CPU) |
+| Log rotation | ❌ | ✅ (`max-size` & `max-file`) |
 
 ---
 
@@ -248,13 +184,13 @@ File: `docker/nginx/default.conf`
 
 ```bash
 # Cek log backend
-docker compose -f docker-compose.staging.yml logs backend
+docker compose -f docker-compose.prod.yml --env-file .env.production logs backend
 
 # Cek apakah migration sudah jalan
-docker compose -f docker-compose.staging.yml logs migrate
+docker compose -f docker-compose.prod.yml --env-file .env.production logs migrate
 
 # Jalankan migration manual
-docker compose -f docker-compose.staging.yml run --rm migrate \
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate \
   sh -c "npx prisma migrate deploy"
 ```
 
@@ -262,17 +198,17 @@ docker compose -f docker-compose.staging.yml run --rm migrate \
 
 ```bash
 # Build ulang tanpa cache
-docker compose -f docker-compose.staging.yml build --no-cache
+docker compose -f docker-compose.prod.yml --env-file .env.production build --no-cache
 
 # Lihat detail error
-docker compose -f docker-compose.staging.yml build --progress=plain
+docker compose -f docker-compose.prod.yml --env-file .env.production build --progress=plain
 ```
 
-### Reset database staging (hati-hati!)
+### Reset database production (hati-hati!)
 
 ```bash
-docker compose -f docker-compose.staging.yml down -v
-docker compose -f docker-compose.staging.yml up --build -d
+docker compose -f docker-compose.prod.yml --env-file .env.production down -v
+docker compose -f docker-compose.prod.yml --env-file .env.production up --build -d
 ```
 
 ---
@@ -282,7 +218,6 @@ docker compose -f docker-compose.staging.yml up --build -d
 - [ ] `POSTGRES_PASSWORD` sudah diganti (bukan default)
 - [ ] `JWT_SECRET` sudah diganti dengan nilai acak panjang
 - [ ] File `.env.production` tidak di-commit ke git
-- [ ] SSL/TLS dikonfigurasi (HTTPS) — butuh Nginx + Certbot di luar Docker
+- [ ] SSL/TLS dikonfigurasi (HTTPS) — butuh Nginx + Certbot / Caddy di luar Docker
 - [ ] Backup database dikonfigurasi
 - [ ] Monitoring/alerting dikonfigurasi (opsional: Uptime Robot, etc.)
-

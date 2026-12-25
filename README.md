@@ -2,7 +2,7 @@
 
 Aplikasi web personal untuk membantu **pencari kerja (pelamar)** mencatat, memantau, dan mengelola seluruh lowongan kerja yang didaftari. 
 
-Cocok untuk proyek portofolio/gabut dengan arsitektur enterprise-grade: **Vue 3**, **Express.js**, **PostgreSQL**, **RBAC**, dan **Docker Multi-Environment (Dev, Staging, Prod)**.
+Cocok untuk proyek portofolio/gabut dengan arsitektur enterprise-grade: **Vue 3**, **Express.js**, **PostgreSQL**, **RBAC**, dan **Docker Multi-Environment (Dev & Prod)**.
 
 ## Fitur Utama Pelamar:
 - **Catat Lowongan:** Simpan nama perusahaan, posisi, tautan (link) loker asli, rentang gaji, platform (LinkedIn, Jobstreet, Glints, dll).
@@ -22,4 +22,4 @@ Cocok untuk proyek portofolio/gabut dengan arsitektur enterprise-grade: **Vue 3*
 - **Backend**: Node.js 22 LTS, Express.js 4.21, TypeScript, Prisma ORM
 - **Database**: PostgreSQL 16
 - **Frontend**: Vue.js 3.5, Vite, Pinia, Vue Router, Tailwind CSS
-- **Container**: Docker & Docker Compose (`dev`, `staging`, `prod`)
+- **Container**: Docker & Docker Compose (`dev`, `prod`)

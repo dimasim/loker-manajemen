@@ -49,7 +49,7 @@ Dokumen ini adalah acuan resmi arsitektur dan fungsionalitas aplikasi pelacak lo
 - **Backend:** Node.js 22 LTS, Express.js 4.21, TypeScript, Prisma ORM, Zod validator.
 - **Database:** PostgreSQL 16.
 - **Frontend:** Vue.js 3.5 (Composition API `<script setup>`), Vite, Pinia, Vue Router, Tailwind CSS, Lucide icons.
-- **Deployment:** Docker & Docker Compose terpisah (`dev`, `staging`, `prod`).
+- **Deployment:** Docker & Docker Compose terpisah (`dev` dan `prod`).
 
 ---
 
@@ -252,7 +252,7 @@ Pengerjaan proyek diorganisasikan ke dalam 6 tahapan terstruktur dengan fokus fu
 
 ---
 
-### 🔹 Langkah 6: Docker Staging & Production Hardening
+### 🔹 Langkah 6: Docker Production Hardening
 - **Tujuan:** Menyiapkan konfigurasi deployment yang aman, efisien, dan siap hosting/VPS.
 - **Ruang Lingkup:**
   - **Frontend Multi-stage Build (`frontend/Dockerfile`):**
@@ -265,7 +265,7 @@ Pengerjaan proyek diorganisasikan ke dalam 6 tahapan terstruktur dengan fokus fu
     - Routing lalu lintas `/api/*` ke backend container.
     - Routing `/` ke frontend static web server.
     - Penambahan HTTP Security Headers (X-Frame-Options, X-Content-Type-Options, CSP dasar).
-  - Penyusunan `docker-compose.staging.yml` dan `docker-compose.prod.yml`.
+  - Penyusunan `docker-compose.prod.yml`.
 - **Deliverable:** Aplikasi siap dirilis ke server/VPS produksi dengan perintah tunggal `docker compose -f docker-compose.prod.yml up -d`.
 
 
