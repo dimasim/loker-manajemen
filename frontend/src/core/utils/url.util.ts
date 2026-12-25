@@ -19,3 +19,32 @@ export function safeUrl(rawUrl?: string | null): string | null {
     return null;
   }
 }
+
+/**
+ * Memvalidasi parameter query `redirect` agar hanya menerima path internal aplikasi
+ * (mencegah open redirect seperti `//evil.com`, `/\evil.com`, atau URL eksternal).
+ */
+export function sanitizeRedirectPath(raw: unknown, fallback = '/dashboard'): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('/\\') ||
+    /[\u0000-\u001F\u007F]/.test(trimmed)
+  ) {
+    return fallback;
+  }
+
+  if (
+    trimmed === '/login' ||
+    trimmed.startsWith('/login?') ||
+    trimmed === '/register' ||
+    trimmed.startsWith('/register?')
+  ) {
+    return fallback;
+  }
+
+  return trimmed;
+}

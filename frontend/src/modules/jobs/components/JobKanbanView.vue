@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useJobStore } from '../stores/job.store';
+import { useToastStore } from '../../../core/stores/toast.store';
+import { toApiClientError } from '../../../core/utils/api-error.util';
 import { ApplicationStatus, JobApplication } from '../types/job.types';
 import JobCard from './JobCard.vue';
 import { Plus } from 'lucide-vue-next';
@@ -11,6 +13,7 @@ const emit = defineEmits<{
 }>();
 
 const jobStore = useJobStore();
+const toastStore = useToastStore();
 
 const columns: Array<{
   id: ApplicationStatus;
@@ -47,12 +50,26 @@ const onDragOver = (e: DragEvent) => {
   }
 };
 
+const handleMoveStatus = async (jobId: string, targetStatus: ApplicationStatus) => {
+  const existing = jobStore.jobs.find((j) => j.id === jobId);
+  if (!existing || existing.status === targetStatus) return;
+
+  try {
+    await jobStore.updateJobStatus(jobId, targetStatus);
+    toastStore.success('Status lamaran diperbarui');
+  } catch (err: unknown) {
+    const apiErr = toApiClientError(err, 'Gagal memperbarui status lamaran');
+    toastStore.error(apiErr.message);
+  }
+};
+
 const onDrop = async (e: DragEvent, targetStatus: ApplicationStatus) => {
   e.preventDefault();
   const jobId = draggedJobId.value || e.dataTransfer?.getData('text/plain');
+  draggedJobId.value = null;
+
   if (jobId) {
-    await jobStore.updateJobStatus(jobId, targetStatus);
-    draggedJobId.value = null;
+    await handleMoveStatus(jobId, targetStatus);
   }
 };
 </script>
@@ -96,7 +113,7 @@ const onDrop = async (e: DragEvent, targetStatus: ApplicationStatus) => {
             <JobCard
               :job="job"
               @select="emit('selectJob', $event)"
-              @moveStatus="jobStore.updateJobStatus"
+              @moveStatus="handleMoveStatus"
             />
           </div>
 
@@ -122,4 +139,3 @@ const onDrop = async (e: DragEvent, targetStatus: ApplicationStatus) => {
     </div>
   </div>
 </template>
-

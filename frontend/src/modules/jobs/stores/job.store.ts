@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { JobApiService } from '../services/job.api';
+import { toApiClientError } from '../../../core/utils/api-error.util';
 import {
   JobApplication,
   Platform,
@@ -13,16 +14,34 @@ export const useJobStore = defineStore('jobs', () => {
   const jobs = ref<JobApplication[]>([]);
   const platforms = ref<Platform[]>([]);
   const stats = ref<Record<string, number>>({});
-  const isLoading = ref<boolean>(false);
+  const isFetching = ref<boolean>(false);
+  const isSaving = ref<boolean>(false);
   const error = ref<string | null>(null);
+
+  // Alias kompatibilitas untuk loading daftar utama
+  const isLoading = computed(() => isFetching.value);
 
   // Filters & View Mode
   const searchQuery = ref<string>('');
   const filterWorkType = ref<string>('');
   const viewMode = ref<'kanban' | 'table'>('kanban');
 
-  // Selected Job for Detail Modal
-  const selectedJob = ref<JobApplication | null>(null);
+  // Selected Job ID (single source of truth dari jobs[])
+  const selectedJobId = ref<string | null>(null);
+
+  const selectedJob = computed<JobApplication | null>(() => {
+    if (!selectedJobId.value) return null;
+    return jobs.value.find((j) => j.id === selectedJobId.value) ?? null;
+  });
+
+  /**
+   * Total seluruh loker dari agregasi stats backend (fallback ke jobs.length bila stats kosong)
+   */
+  const totalJobs = computed<number>(() => {
+    const counts = Object.values(stats.value);
+    if (counts.length === 0) return jobs.value.length;
+    return counts.reduce((sum, count) => sum + count, 0);
+  });
 
   /**
    * Filtered jobs based on search & workType
@@ -68,10 +87,22 @@ export const useJobStore = defineStore('jobs', () => {
   });
 
   /**
+   * Helper: gabungkan respons update ke objek lama agar relasi seperti `interviews` tidak hilang
+   */
+  const mergeJobItem = (existing: JobApplication, incoming: JobApplication): JobApplication => {
+    return {
+      ...existing,
+      ...incoming,
+      platform: incoming.platform !== undefined ? incoming.platform : existing.platform,
+      interviews: incoming.interviews ?? existing.interviews ?? [],
+    };
+  };
+
+  /**
    * Fetch all data
    */
   const fetchAll = async () => {
-    isLoading.value = true;
+    isFetching.value = true;
     error.value = null;
     try {
       const [jobsData, platformsData, statsData] = await Promise.all([
@@ -82,27 +113,32 @@ export const useJobStore = defineStore('jobs', () => {
       jobs.value = jobsData;
       platforms.value = platformsData;
       stats.value = statsData;
-    } catch (err: any) {
-      error.value = err.message || 'Gagal memuat data lowongan';
+    } catch (err: unknown) {
+      const apiErr = toApiClientError(err, 'Gagal memuat data lowongan');
+      error.value = apiErr.message;
+      throw apiErr;
     } finally {
-      isLoading.value = false;
+      isFetching.value = false;
     }
   };
 
   /**
-   * Create new job
+   * Create new job (memakai isSaving agar tampilan board tidak hilang)
    */
   const createJob = async (payload: CreateJobPayload) => {
-    isLoading.value = true;
+    isSaving.value = true;
     try {
       const newJob = await JobApiService.createJob(payload);
-      jobs.value.unshift(newJob);
+      jobs.value.unshift({
+        ...newJob,
+        interviews: newJob.interviews ?? [],
+      });
       await fetchStats();
       return newJob;
-    } catch (err: any) {
-      throw new Error(err.response?.data?.message || err.message || 'Gagal menyimpan loker');
+    } catch (err: unknown) {
+      throw toApiClientError(err, 'Gagal menyimpan loker');
     } finally {
-      isLoading.value = false;
+      isSaving.value = false;
     }
   };
 
@@ -113,21 +149,28 @@ export const useJobStore = defineStore('jobs', () => {
     const jobIndex = jobs.value.findIndex((j) => j.id === id);
     if (jobIndex === -1) return;
 
-    // Optimistic UI update
     const previousStatus = jobs.value[jobIndex].status;
+    if (previousStatus === newStatus) return;
+
+    // Optimistic UI update
     jobs.value[jobIndex].status = newStatus;
+    isSaving.value = true;
 
     try {
       const updated = await JobApiService.updateJobStatus(id, newStatus);
-      jobs.value[jobIndex] = updated;
-      if (selectedJob.value?.id === id) {
-        selectedJob.value = updated;
+      const currentIdx = jobs.value.findIndex((j) => j.id === id);
+      if (currentIdx !== -1) {
+        jobs.value[currentIdx] = mergeJobItem(jobs.value[currentIdx], updated);
       }
       await fetchStats();
-    } catch (err) {
-      // Rollback on error
-      jobs.value[jobIndex].status = previousStatus;
-      throw err;
+    } catch (err: unknown) {
+      const currentIdx = jobs.value.findIndex((j) => j.id === id);
+      if (currentIdx !== -1) {
+        jobs.value[currentIdx].status = previousStatus;
+      }
+      throw toApiClientError(err, 'Gagal memperbarui status lamaran');
+    } finally {
+      isSaving.value = false;
     }
   };
 
@@ -135,36 +178,40 @@ export const useJobStore = defineStore('jobs', () => {
    * Delete job
    */
   const deleteJob = async (id: string) => {
+    isSaving.value = true;
     try {
       await JobApiService.deleteJob(id);
       jobs.value = jobs.value.filter((j) => j.id !== id);
-      if (selectedJob.value?.id === id) {
-        selectedJob.value = null;
+      if (selectedJobId.value === id) {
+        selectedJobId.value = null;
       }
       await fetchStats();
-    } catch (err: any) {
-      throw new Error(err.response?.data?.message || err.message || 'Gagal menghapus loker');
+    } catch (err: unknown) {
+      throw toApiClientError(err, 'Gagal menghapus loker');
+    } finally {
+      isSaving.value = false;
     }
   };
 
   /**
-   * Add interview schedule
+   * Add interview schedule (hanya push 1x ke item di jobs[])
    */
   const addInterview = async (payload: CreateInterviewPayload) => {
+    isSaving.value = true;
     try {
       const newInterview = await JobApiService.createInterview(payload);
       const job = jobs.value.find((j) => j.id === payload.applicationId);
       if (job) {
-        if (!job.interviews) job.interviews = [];
-        job.interviews.push(newInterview);
-      }
-      if (selectedJob.value?.id === payload.applicationId) {
-        if (!selectedJob.value.interviews) selectedJob.value.interviews = [];
-        selectedJob.value.interviews.push(newInterview);
+        const currentList = job.interviews ?? [];
+        if (!currentList.some((iv) => iv.id === newInterview.id)) {
+          job.interviews = [...currentList, newInterview];
+        }
       }
       return newInterview;
-    } catch (err: any) {
-      throw new Error(err.response?.data?.message || err.message || 'Gagal menambah jadwal');
+    } catch (err: unknown) {
+      throw toApiClientError(err, 'Gagal menambah jadwal wawancara');
+    } finally {
+      isSaving.value = false;
     }
   };
 
@@ -176,23 +223,42 @@ export const useJobStore = defineStore('jobs', () => {
     }
   };
 
-  const selectJob = (job: JobApplication) => {
-    selectedJob.value = job;
+  const selectJob = (jobOrId: JobApplication | string) => {
+    selectedJobId.value = typeof jobOrId === 'string' ? jobOrId : jobOrId.id;
   };
 
   const clearSelectedJob = () => {
-    selectedJob.value = null;
+    selectedJobId.value = null;
+  };
+
+  /**
+   * Reset seluruh state store lowongan saat user logout
+   */
+  const $reset = () => {
+    jobs.value = [];
+    platforms.value = [];
+    stats.value = {};
+    isFetching.value = false;
+    isSaving.value = false;
+    error.value = null;
+    searchQuery.value = '';
+    filterWorkType.value = '';
+    selectedJobId.value = null;
   };
 
   return {
     jobs,
     platforms,
     stats,
+    totalJobs,
+    isFetching,
+    isSaving,
     isLoading,
     error,
     searchQuery,
     filterWorkType,
     viewMode,
+    selectedJobId,
     selectedJob,
     filteredJobs,
     jobsByStatus,
@@ -203,6 +269,6 @@ export const useJobStore = defineStore('jobs', () => {
     addInterview,
     selectJob,
     clearSelectedJob,
+    $reset,
   };
 });
-

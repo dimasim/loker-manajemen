@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import AppLayout from '../../../core/layouts/AppLayout.vue';
-import { useAuthStore } from '../../auth/stores/auth.store';
 import { useJobStore } from '../../jobs/stores/job.store';
+import { useToastStore } from '../../../core/stores/toast.store';
+import { toApiClientError } from '../../../core/utils/api-error.util';
 import JobKanbanView from '../../jobs/components/JobKanbanView.vue';
 import JobTableView from '../../jobs/components/JobTableView.vue';
 import CreateJobModal from '../../jobs/components/CreateJobModal.vue';
@@ -16,15 +17,26 @@ import {
   Send,
   Calendar,
   Award,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-vue-next';
 
-const authStore = useAuthStore();
 const jobStore = useJobStore();
+const toastStore = useToastStore();
 
 const showCreateModal = ref<boolean>(false);
 
+const loadJobs = async () => {
+  try {
+    await jobStore.fetchAll();
+  } catch (err: unknown) {
+    const apiErr = toApiClientError(err, 'Gagal memuat data lowongan');
+    toastStore.error(apiErr.message);
+  }
+};
+
 onMounted(() => {
-  jobStore.fetchAll();
+  void loadJobs();
 });
 </script>
 
@@ -42,7 +54,7 @@ onMounted(() => {
             </div>
           </div>
           <div class="text-3xl font-black text-slate-800 dark:text-white">
-            {{ jobStore.jobs.length }}
+            {{ jobStore.totalJobs }}
           </div>
           <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Dicatat di Akun Anda</div>
         </div>
@@ -155,8 +167,27 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Main Workspace Views -->
-      <div v-if="jobStore.isLoading" class="text-center py-16">
+      <!-- Error Banner on Initial Fetch Failure -->
+      <div
+        v-if="jobStore.error && !jobStore.isFetching"
+        class="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 flex items-center justify-between gap-4"
+      >
+        <div class="flex items-center gap-2.5 text-xs font-medium">
+          <AlertCircle class="w-4 h-4 flex-shrink-0" />
+          <span>{{ jobStore.error }}</span>
+        </div>
+        <button
+          type="button"
+          @click="loadJobs"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 hover:bg-rose-100/60 dark:hover:bg-rose-900/40 transition flex-shrink-0"
+        >
+          <RefreshCw class="w-3.5 h-3.5" />
+          <span>Coba Lagi</span>
+        </button>
+      </div>
+
+      <!-- Main Workspace Views (hanya tampilkan spinner saat fetch daftar, bukan saat simpan/ubah) -->
+      <div v-if="jobStore.isFetching" class="text-center py-16">
         <div class="w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
         <div class="text-xs text-slate-500">Memuat data loker Anda...</div>
       </div>
@@ -180,7 +211,6 @@ onMounted(() => {
       <CreateJobModal
         v-if="showCreateModal"
         @close="showCreateModal = false"
-        @created="jobStore.fetchAll"
       />
 
       <JobDetailModal

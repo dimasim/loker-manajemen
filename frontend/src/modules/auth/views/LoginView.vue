@@ -2,6 +2,8 @@
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth.store';
+import { sanitizeRedirectPath } from '../../../core/utils/url.util';
+import { toApiClientError, extractFieldErrors } from '../../../core/utils/api-error.util';
 import ThemeToggle from '../../../core/components/ThemeToggle.vue';
 import { Briefcase, Lock, Mail, AlertCircle, ArrowRight } from 'lucide-vue-next';
 
@@ -12,23 +14,46 @@ const authStore = useAuthStore();
 const email = ref<string>('');
 const password = ref<string>('');
 const errorMessage = ref<string>('');
+const fieldErrors = ref<Record<string, string>>({});
+
+const clearFieldError = (field: string) => {
+  if (fieldErrors.value[field]) {
+    const next = { ...fieldErrors.value };
+    delete next[field];
+    fieldErrors.value = next;
+  }
+};
 
 const handleLogin = async () => {
-  if (!email.value || !password.value) {
-    errorMessage.value = 'Email dan password wajib diisi';
+  errorMessage.value = '';
+  fieldErrors.value = {};
+
+  const localErrors: Record<string, string> = {};
+  if (!email.value.trim()) {
+    localErrors.email = 'Email wajib diisi';
+  }
+  if (!password.value) {
+    localErrors.password = 'Password wajib diisi';
+  }
+  if (Object.keys(localErrors).length > 0) {
+    fieldErrors.value = localErrors;
     return;
   }
 
-  errorMessage.value = '';
   try {
     await authStore.login({
-      email: email.value,
+      email: email.value.trim(),
       password: password.value,
     });
-    const redirectPath = (route.query.redirect as string) || '/dashboard';
-    router.push(redirectPath);
-  } catch (err: any) {
-    errorMessage.value = err.message || 'Login gagal, periksa email dan password Anda.';
+    const redirectRaw = Array.isArray(route.query.redirect)
+      ? route.query.redirect[0]
+      : route.query.redirect;
+    const redirectPath = sanitizeRedirectPath(redirectRaw, '/dashboard');
+    await router.push(redirectPath);
+  } catch (err: unknown) {
+    const apiErr = toApiClientError(err, 'Login gagal, periksa email dan password Anda.');
+    fieldErrors.value = extractFieldErrors(apiErr);
+    errorMessage.value = apiErr.message;
   }
 };
 </script>
@@ -63,7 +88,7 @@ const handleLogin = async () => {
           <span>{{ errorMessage }}</span>
         </div>
 
-        <form @submit.prevent="handleLogin" class="space-y-4">
+        <form @submit.prevent="handleLogin" novalidate class="space-y-4">
           <!-- Email Input -->
           <div>
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
@@ -78,9 +103,18 @@ const handleLogin = async () => {
                 type="email"
                 required
                 placeholder="nama@email.com"
-                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                @input="clearFieldError('email')"
+                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 transition"
+                :class="
+                  fieldErrors.email
+                    ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500 focus:border-rose-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-indigo-500 focus:border-indigo-500'
+                "
               />
             </div>
+            <p v-if="fieldErrors.email" class="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {{ fieldErrors.email }}
+            </p>
           </div>
 
           <!-- Password Input -->
@@ -97,9 +131,18 @@ const handleLogin = async () => {
                 type="password"
                 required
                 placeholder="••••••••"
-                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                @input="clearFieldError('password')"
+                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 transition"
+                :class="
+                  fieldErrors.password
+                    ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500 focus:border-rose-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-indigo-500 focus:border-indigo-500'
+                "
               />
             </div>
+            <p v-if="fieldErrors.password" class="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {{ fieldErrors.password }}
+            </p>
           </div>
 
           <!-- Submit Button -->

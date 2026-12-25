@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '../../modules/auth/stores/auth.store';
+import { sanitizeRedirectPath } from '../utils/url.util';
 
 const routes: RouteRecordRaw[] = [
   {
@@ -35,24 +36,30 @@ const router = createRouter({
   routes,
 });
 
-// Navigation Guard (Proteksi Hak Akses & Status Login)
-router.beforeEach(async (to, from, next) => {
+// Navigation Guard (Validasi sesi saat start & proteksi hak akses)
+router.beforeEach(async (to) => {
   const authStore = useAuthStore();
 
-  // Jika route memerlukan login dan user belum login
+  // Validasi token ke server sekali saat aplikasi pertama kali dibuka
+  if (!authStore.isInitialized) {
+    await authStore.checkAuth();
+  }
+
+  // Jika route memerlukan login dan user belum terautentikasi
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    next({ name: 'Login', query: { redirect: to.fullPath } });
-    return;
+    const safeTarget = sanitizeRedirectPath(to.fullPath, '');
+    return {
+      name: 'Login',
+      query: safeTarget ? { redirect: safeTarget } : undefined,
+    };
   }
 
   // Jika route hanya untuk guest (login/register) dan user sudah login
   if (to.meta.guestOnly && authStore.isAuthenticated) {
-    next({ name: 'Dashboard' });
-    return;
+    return { name: 'Dashboard' };
   }
 
-  next();
+  return true;
 });
 
 export default router;
-

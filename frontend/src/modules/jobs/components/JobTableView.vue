@@ -1,25 +1,62 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { useJobStore } from '../stores/job.store';
+import { useToastStore } from '../../../core/stores/toast.store';
+import { toApiClientError } from '../../../core/utils/api-error.util';
 import { JobApplication, ApplicationStatus } from '../types/job.types';
 import { safeUrl } from '../../../core/utils/url.util';
-import { ExternalLink, Building2, Calendar, MapPin, DollarSign, Trash2 } from 'lucide-vue-next';
+import ConfirmDialog from '../../../core/components/ConfirmDialog.vue';
+import { ExternalLink, Building2, Trash2 } from 'lucide-vue-next';
 
 const emit = defineEmits<{
   (e: 'selectJob', job: JobApplication): void;
 }>();
 
 const jobStore = useJobStore();
+const toastStore = useToastStore();
 
-const statusLabels: Record<ApplicationStatus, { text: string; class: string }> = {
-  WISHLIST: { text: '📌 Wishlist', class: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
-  APPLIED: { text: '📤 Terkirim', class: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' },
-  TEST: { text: '📝 Tes Koding', class: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
-  INTERVIEW_HR: { text: '🗣️ Wawancara HR', class: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
-  INTERVIEW_USER: { text: '👥 Wawancara User', class: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300' },
-  OFFERING: { text: '🎉 Offering', class: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300' },
-  ACCEPTED: { text: '🚀 Diterima', class: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
-  REJECTED: { text: '❌ Ditolak', class: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
-  WITHDRAWN: { text: '⛔ Batal', class: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-400' },
+const pendingDeleteJob = ref<JobApplication | null>(null);
+const isDeleting = ref<boolean>(false);
+
+const handleStatusChange = async (job: JobApplication, event: Event) => {
+  const target = event.target as HTMLSelectElement;
+  const nextStatus = target.value as ApplicationStatus;
+  const prevStatus = job.status;
+
+  if (nextStatus === prevStatus) return;
+
+  try {
+    await jobStore.updateJobStatus(job.id, nextStatus);
+    toastStore.success('Status lamaran diperbarui');
+  } catch (err: unknown) {
+    target.value = prevStatus;
+    const apiErr = toApiClientError(err, 'Gagal memperbarui status lamaran');
+    toastStore.error(apiErr.message);
+  }
+};
+
+const requestDeleteJob = (job: JobApplication) => {
+  pendingDeleteJob.value = job;
+};
+
+const cancelDeleteJob = () => {
+  if (isDeleting.value) return;
+  pendingDeleteJob.value = null;
+};
+
+const confirmDeleteJob = async () => {
+  if (!pendingDeleteJob.value) return;
+  isDeleting.value = true;
+  try {
+    await jobStore.deleteJob(pendingDeleteJob.value.id);
+    toastStore.success('Catatan loker berhasil dihapus');
+    pendingDeleteJob.value = null;
+  } catch (err: unknown) {
+    const apiErr = toApiClientError(err, 'Gagal menghapus catatan loker');
+    toastStore.error(apiErr.message);
+  } finally {
+    isDeleting.value = false;
+  }
 };
 
 const formatCurrency = (val?: string | number | null) => {
@@ -99,7 +136,7 @@ const formatDate = (dateStr?: string | null) => {
             <td class="py-3.5 px-4" @click.stop>
               <select
                 :value="job.status"
-                @change="jobStore.updateJobStatus(job.id, ($event.target as HTMLSelectElement).value as ApplicationStatus)"
+                @change="handleStatusChange(job, $event)"
                 class="text-xs font-bold py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 shadow-sm focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="WISHLIST">📌 Wishlist</option>
@@ -134,7 +171,8 @@ const formatDate = (dateStr?: string | null) => {
                 </a>
 
                 <button
-                  @click="jobStore.deleteJob(job.id)"
+                  type="button"
+                  @click="requestDeleteJob(job)"
                   class="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
                   title="Hapus"
                 >
@@ -152,6 +190,21 @@ const formatDate = (dateStr?: string | null) => {
         </tbody>
       </table>
     </div>
+
+    <ConfirmDialog
+      :open="!!pendingDeleteJob"
+      title="Hapus Catatan Loker?"
+      :message="
+        pendingDeleteJob
+          ? `Yakin ingin menghapus catatan loker &quot;${pendingDeleteJob.position}&quot; di &quot;${pendingDeleteJob.companyName}&quot;? Tindakan ini tidak dapat dibatalkan.`
+          : ''
+      "
+      confirm-label="Ya, Hapus"
+      cancel-label="Batal"
+      variant="danger"
+      :loading="isDeleting"
+      @confirm="confirmDeleteJob"
+      @cancel="cancelDeleteJob"
+    />
   </div>
 </template>
-

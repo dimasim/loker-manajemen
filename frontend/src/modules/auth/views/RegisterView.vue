@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth.store';
+import { toApiClientError, extractFieldErrors } from '../../../core/utils/api-error.util';
 import ThemeToggle from '../../../core/components/ThemeToggle.vue';
 import { Briefcase, Lock, Mail, User, AlertCircle, ArrowRight } from 'lucide-vue-next';
 
@@ -12,28 +13,55 @@ const fullName = ref<string>('');
 const email = ref<string>('');
 const password = ref<string>('');
 const errorMessage = ref<string>('');
+const fieldErrors = ref<Record<string, string>>({});
+
+const clearFieldError = (field: string) => {
+  if (fieldErrors.value[field]) {
+    const next = { ...fieldErrors.value };
+    delete next[field];
+    fieldErrors.value = next;
+  }
+};
 
 const handleRegister = async () => {
-  if (!fullName.value || !email.value || !password.value) {
-    errorMessage.value = 'Semua kolom wajib diisi';
-    return;
-  }
-
-  if (password.value.length < 6) {
-    errorMessage.value = 'Password minimal 6 karakter';
-    return;
-  }
-
   errorMessage.value = '';
+  fieldErrors.value = {};
+
+  const localErrors: Record<string, string> = {};
+  if (!fullName.value.trim()) {
+    localErrors.fullName = 'Nama lengkap wajib diisi';
+  } else if (fullName.value.trim().length < 3) {
+    localErrors.fullName = 'Nama lengkap minimal 3 karakter';
+  }
+
+  if (!email.value.trim()) {
+    localErrors.email = 'Email wajib diisi';
+  }
+
+  if (!password.value) {
+    localErrors.password = 'Password wajib diisi';
+  } else if (password.value.length < 8) {
+    localErrors.password = 'Password minimal 8 karakter';
+  } else if (!/[A-Za-z]/.test(password.value) || !/\d/.test(password.value)) {
+    localErrors.password = 'Password harus mengandung kombinasi huruf dan angka';
+  }
+
+  if (Object.keys(localErrors).length > 0) {
+    fieldErrors.value = localErrors;
+    return;
+  }
+
   try {
     await authStore.register({
-      fullName: fullName.value,
-      email: email.value,
+      fullName: fullName.value.trim(),
+      email: email.value.trim(),
       password: password.value,
     });
-    router.push('/dashboard');
-  } catch (err: any) {
-    errorMessage.value = err.message || 'Registrasi gagal. Coba lagi.';
+    await router.push('/dashboard');
+  } catch (err: unknown) {
+    const apiErr = toApiClientError(err, 'Registrasi gagal. Coba lagi.');
+    fieldErrors.value = extractFieldErrors(apiErr);
+    errorMessage.value = apiErr.message;
   }
 };
 </script>
@@ -68,7 +96,7 @@ const handleRegister = async () => {
           <span>{{ errorMessage }}</span>
         </div>
 
-        <form @submit.prevent="handleRegister" class="space-y-4">
+        <form @submit.prevent="handleRegister" novalidate class="space-y-4">
           <!-- Full Name -->
           <div>
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
@@ -82,10 +110,20 @@ const handleRegister = async () => {
                 v-model="fullName"
                 type="text"
                 required
+                maxlength="150"
                 placeholder="Contoh: Dimas Setiawan"
-                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                @input="clearFieldError('fullName')"
+                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 transition"
+                :class="
+                  fieldErrors.fullName
+                    ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500 focus:border-rose-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-indigo-500 focus:border-indigo-500'
+                "
               />
             </div>
+            <p v-if="fieldErrors.fullName" class="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {{ fieldErrors.fullName }}
+            </p>
           </div>
 
           <!-- Email -->
@@ -101,16 +139,26 @@ const handleRegister = async () => {
                 v-model="email"
                 type="email"
                 required
+                maxlength="255"
                 placeholder="nama@email.com"
-                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                @input="clearFieldError('email')"
+                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 transition"
+                :class="
+                  fieldErrors.email
+                    ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500 focus:border-rose-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-indigo-500 focus:border-indigo-500'
+                "
               />
             </div>
+            <p v-if="fieldErrors.email" class="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {{ fieldErrors.email }}
+            </p>
           </div>
 
           <!-- Password -->
           <div>
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
-              Password (Min. 6 Karakter)
+              Password (Min. 8 Karakter, Huruf & Angka)
             </label>
             <div class="relative rounded-xl shadow-sm">
               <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -120,11 +168,21 @@ const handleRegister = async () => {
                 v-model="password"
                 type="password"
                 required
-                minlength="6"
+                minlength="8"
+                maxlength="72"
                 placeholder="••••••••"
-                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                @input="clearFieldError('password')"
+                class="block w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 transition"
+                :class="
+                  fieldErrors.password
+                    ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500 focus:border-rose-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-indigo-500 focus:border-indigo-500'
+                "
               />
             </div>
+            <p v-if="fieldErrors.password" class="mt-1 text-xs text-rose-600 dark:text-rose-400">
+              {{ fieldErrors.password }}
+            </p>
           </div>
 
           <!-- Submit Button -->

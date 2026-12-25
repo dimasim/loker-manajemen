@@ -1,9 +1,16 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 
+type UnauthorizedHandler = (requestUrl?: string) => void;
+
 class ApiClient {
   private static instance: AxiosInstance;
+  private static onUnauthorized: UnauthorizedHandler | null = null;
 
   private constructor() {}
+
+  public static setUnauthorizedHandler(handler: UnauthorizedHandler): void {
+    ApiClient.onUnauthorized = handler;
+  }
 
   public static getInstance(): AxiosInstance {
     if (!ApiClient.instance) {
@@ -34,14 +41,21 @@ class ApiClient {
         (response) => response,
         (error: AxiosError) => {
           if (error.response?.status === 401) {
-            // Hapus token lokal jika sesi habis
-            localStorage.removeItem('loker_auth_token');
-            localStorage.removeItem('loker_auth_user');
+            const reqUrl = error.config?.url || '';
+            const isAuthAttempt =
+              reqUrl.includes('/auth/login') || reqUrl.includes('/auth/register');
 
-            // Jika sedang tidak di halaman login atau register, redirect ke login
-            const currentPath = window.location.pathname;
-            if (currentPath !== '/login' && currentPath !== '/register') {
-              window.location.href = '/login';
+            if (!isAuthAttempt) {
+              if (ApiClient.onUnauthorized) {
+                ApiClient.onUnauthorized(reqUrl);
+              } else {
+                localStorage.removeItem('loker_auth_token');
+                localStorage.removeItem('loker_auth_user');
+                const currentPath = window.location.pathname;
+                if (currentPath !== '/login' && currentPath !== '/register') {
+                  window.location.href = '/login';
+                }
+              }
             }
           }
           return Promise.reject(error);
@@ -53,6 +67,6 @@ class ApiClient {
   }
 }
 
+export const setApiUnauthorizedHandler = ApiClient.setUnauthorizedHandler;
 export const apiClient = ApiClient.getInstance();
 export default apiClient;
-

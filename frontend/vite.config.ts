@@ -73,22 +73,6 @@ export default defineConfig({
               },
             },
           },
-          {
-            // Network First untuk data dinamis jobs
-            urlPattern: /\/api\/jobs/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-jobs-cache',
-              networkTimeoutSeconds: 4,
-              expiration: {
-                maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 2, // 2 jam fallback offline
-              },
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
         ],
       },
     }),

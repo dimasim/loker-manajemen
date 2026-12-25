@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { useJobStore } from '../stores/job.store';
+import { useToastStore } from '../../../core/stores/toast.store';
+import { toApiClientError, extractFieldErrors } from '../../../core/utils/api-error.util';
 import { ApplicationStatus, InterviewStage } from '../types/job.types';
 import { safeUrl } from '../../../core/utils/url.util';
+import ConfirmDialog from '../../../core/components/ConfirmDialog.vue';
 import {
   X,
   ExternalLink,
   Building2,
-  Calendar,
   Video,
   User,
   Plus,
   Trash2,
-  CheckCircle,
   Clock,
+  AlertCircle,
 } from 'lucide-vue-next';
 
 const emit = defineEmits<{
@@ -21,8 +23,10 @@ const emit = defineEmits<{
 }>();
 
 const jobStore = useJobStore();
-const job = jobStore.selectedJob;
-const safeJobUrl = computed(() => safeUrl(job?.jobUrl));
+const toastStore = useToastStore();
+
+const job = computed(() => jobStore.selectedJob);
+const safeJobUrl = computed(() => safeUrl(job.value?.jobUrl));
 
 // Form interview
 const showAddInterview = ref<boolean>(false);
@@ -32,43 +36,115 @@ const meetingLink = ref<string>('');
 const interviewer = ref<string>('');
 const interviewNotes = ref<string>('');
 const isSubmittingInterview = ref<boolean>(false);
+const interviewError = ref<string>('');
+const interviewFieldErrors = ref<Record<string, string>>({});
+
+// Confirm delete state
+const showDeleteConfirm = ref<boolean>(false);
+const isDeleting = ref<boolean>(false);
+
+const clearInterviewFieldError = (field: string) => {
+  if (interviewFieldErrors.value[field]) {
+    const next = { ...interviewFieldErrors.value };
+    delete next[field];
+    interviewFieldErrors.value = next;
+  }
+};
+
+const resetInterviewForm = () => {
+  scheduledAt.value = '';
+  meetingLink.value = '';
+  interviewer.value = '';
+  interviewNotes.value = '';
+  interviewError.value = '';
+  interviewFieldErrors.value = {};
+};
+
+const cancelAddInterview = () => {
+  showAddInterview.value = false;
+  resetInterviewForm();
+};
 
 const handleStatusChange = async (e: Event) => {
-  if (!job) return;
+  const currentJob = job.value;
+  if (!currentJob) return;
+
   const target = e.target as HTMLSelectElement;
-  await jobStore.updateJobStatus(job.id, target.value as ApplicationStatus);
+  const nextStatus = target.value as ApplicationStatus;
+  const prevStatus = currentJob.status;
+
+  if (nextStatus === prevStatus) return;
+
+  try {
+    await jobStore.updateJobStatus(currentJob.id, nextStatus);
+    toastStore.success('Status lamaran diperbarui');
+  } catch (err: unknown) {
+    target.value = prevStatus;
+    const apiErr = toApiClientError(err, 'Gagal memperbarui status lamaran');
+    toastStore.error(apiErr.message);
+  }
 };
 
 const handleAddInterview = async () => {
-  if (!job || !scheduledAt.value) return;
+  const currentJob = job.value;
+  if (!currentJob) return;
+
+  interviewError.value = '';
+  interviewFieldErrors.value = {};
+
+  if (!scheduledAt.value) {
+    interviewFieldErrors.value = {
+      scheduledAt: 'Jadwal waktu wawancara wajib diisi',
+    };
+    return;
+  }
+
+  const parsedDate = new Date(scheduledAt.value);
+  if (Number.isNaN(parsedDate.getTime())) {
+    interviewFieldErrors.value = {
+      scheduledAt: 'Format waktu dan tanggal tidak valid',
+    };
+    return;
+  }
 
   isSubmittingInterview.value = true;
   try {
     await jobStore.addInterview({
-      applicationId: job.id,
+      applicationId: currentJob.id,
       stage: interviewStage.value,
-      scheduledAt: new Date(scheduledAt.value).toISOString(),
-      meetingLink: meetingLink.value || undefined,
-      interviewer: interviewer.value || undefined,
-      notes: interviewNotes.value || undefined,
+      scheduledAt: parsedDate.toISOString(),
+      meetingLink: meetingLink.value.trim() || undefined,
+      interviewer: interviewer.value.trim() || undefined,
+      notes: interviewNotes.value.trim() || undefined,
     });
     showAddInterview.value = false;
-    scheduledAt.value = '';
-    meetingLink.value = '';
-    interviewer.value = '';
-    interviewNotes.value = '';
-  } catch (err: any) {
-    alert(err.message || 'Gagal menambah interview');
+    resetInterviewForm();
+    toastStore.success('Jadwal wawancara berhasil ditambahkan');
+  } catch (err: unknown) {
+    const apiErr = toApiClientError(err, 'Gagal menambah jadwal wawancara');
+    interviewFieldErrors.value = extractFieldErrors(apiErr);
+    interviewError.value = apiErr.message;
+    toastStore.error(apiErr.message);
   } finally {
     isSubmittingInterview.value = false;
   }
 };
 
-const handleDeleteJob = async () => {
-  if (!job) return;
-  if (confirm(`Yakin ingin menghapus catatan loker "${job.position}" di "${job.companyName}"?`)) {
-    await jobStore.deleteJob(job.id);
+const confirmDeleteJob = async () => {
+  const currentJob = job.value;
+  if (!currentJob) return;
+
+  isDeleting.value = true;
+  try {
+    await jobStore.deleteJob(currentJob.id);
+    toastStore.success('Catatan loker berhasil dihapus');
+    showDeleteConfirm.value = false;
     emit('close');
+  } catch (err: unknown) {
+    const apiErr = toApiClientError(err, 'Gagal menghapus catatan loker');
+    toastStore.error(apiErr.message);
+  } finally {
+    isDeleting.value = false;
   }
 };
 
@@ -185,6 +261,7 @@ const formatDateTime = (dateStr: string) => {
             </div>
             <button
               v-if="!showAddInterview"
+              type="button"
               @click="showAddInterview = true"
               class="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 transition"
             >
@@ -194,31 +271,65 @@ const formatDateTime = (dateStr: string) => {
           </div>
 
           <!-- Add Interview Form -->
-          <div v-if="showAddInterview" class="mb-4 p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-3">
+          <form
+            v-if="showAddInterview"
+            @submit.prevent="handleAddInterview"
+            novalidate
+            class="mb-4 p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-3"
+          >
             <div class="text-xs font-bold text-indigo-900 dark:text-indigo-300">Tambah Jadwal Baru</div>
+
+            <div
+              v-if="interviewError"
+              class="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2"
+            >
+              <AlertCircle class="w-3.5 h-3.5 flex-shrink-0" />
+              <span>{{ interviewError }}</span>
+            </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Tahap</label>
                 <select
                   v-model="interviewStage"
-                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 dark:text-white"
+                  @change="clearInterviewFieldError('stage')"
+                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border dark:text-white"
+                  :class="
+                    interviewFieldErrors.stage
+                      ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  "
                 >
                   <option value="HR_INTERVIEW">Wawancara HR</option>
                   <option value="TECH_TEST">Tes Teknis / Koding</option>
                   <option value="USER_INTERVIEW">Wawancara User / Lead</option>
                   <option value="FINAL_INTERVIEW">Final / BOD Interview</option>
+                  <option value="OTHER">Lainnya</option>
                 </select>
+                <p v-if="interviewFieldErrors.stage" class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                  {{ interviewFieldErrors.stage }}
+                </p>
               </div>
 
               <div>
-                <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Waktu & Tanggal</label>
+                <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Waktu & Tanggal <span class="text-rose-500">*</span>
+                </label>
                 <input
                   v-model="scheduledAt"
                   type="datetime-local"
                   required
-                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 dark:text-white"
+                  @input="clearInterviewFieldError('scheduledAt')"
+                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border dark:text-white"
+                  :class="
+                    interviewFieldErrors.scheduledAt
+                      ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  "
                 />
+                <p v-if="interviewFieldErrors.scheduledAt" class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                  {{ interviewFieldErrors.scheduledAt }}
+                </p>
               </div>
             </div>
 
@@ -229,17 +340,36 @@ const formatDateTime = (dateStr: string) => {
                   v-model="meetingLink"
                   type="url"
                   placeholder="https://meet.google.com/..."
-                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 dark:text-white"
+                  @input="clearInterviewFieldError('meetingLink')"
+                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border dark:text-white"
+                  :class="
+                    interviewFieldErrors.meetingLink
+                      ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  "
                 />
+                <p v-if="interviewFieldErrors.meetingLink" class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                  {{ interviewFieldErrors.meetingLink }}
+                </p>
               </div>
+
               <div>
                 <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Nama Interviewer</label>
                 <input
                   v-model="interviewer"
                   type="text"
                   placeholder="Contoh: Sarah (HR), Budi (Tech Lead)"
-                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 dark:text-white"
+                  @input="clearInterviewFieldError('interviewer')"
+                  class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border dark:text-white"
+                  :class="
+                    interviewFieldErrors.interviewer
+                      ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  "
                 />
+                <p v-if="interviewFieldErrors.interviewer" class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                  {{ interviewFieldErrors.interviewer }}
+                </p>
               </div>
             </div>
 
@@ -249,28 +379,36 @@ const formatDateTime = (dateStr: string) => {
                 v-model="interviewNotes"
                 rows="2"
                 placeholder="Catatan pertanyaan yang ditanyakan, feedback, dll..."
-                class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 dark:text-white"
+                @input="clearInterviewFieldError('notes')"
+                class="w-full text-xs p-2 rounded-lg bg-white dark:bg-slate-800 border dark:text-white"
+                :class="
+                  interviewFieldErrors.notes
+                    ? 'border-rose-400 dark:border-rose-500 focus:ring-rose-500'
+                    : 'border-slate-300 dark:border-slate-700'
+                "
               ></textarea>
+              <p v-if="interviewFieldErrors.notes" class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                {{ interviewFieldErrors.notes }}
+              </p>
             </div>
 
             <div class="flex items-center justify-end space-x-2 pt-2">
               <button
                 type="button"
-                @click="showAddInterview = false"
+                @click="cancelAddInterview"
                 class="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
               >
                 Batal
               </button>
               <button
-                type="button"
-                @click="handleAddInterview"
+                type="submit"
                 :disabled="isSubmittingInterview"
-                class="px-4 py-1.5 text-xs font-bold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow"
+                class="px-4 py-1.5 text-xs font-bold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow disabled:opacity-50"
               >
                 {{ isSubmittingInterview ? 'Menyimpan...' : 'Simpan Jadwal' }}
               </button>
             </div>
-          </div>
+          </form>
 
           <!-- Existing Interviews List -->
           <div v-if="job.interviews && job.interviews.length > 0" class="space-y-3">
@@ -323,7 +461,7 @@ const formatDateTime = (dateStr: string) => {
       <div class="px-6 py-4 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
         <button
           type="button"
-          @click="handleDeleteJob"
+          @click="showDeleteConfirm = true"
           class="inline-flex items-center space-x-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-700 p-2 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
         >
           <Trash2 class="w-4 h-4" />
@@ -339,6 +477,17 @@ const formatDateTime = (dateStr: string) => {
         </button>
       </div>
     </div>
+
+    <ConfirmDialog
+      :open="showDeleteConfirm"
+      title="Hapus Catatan Loker?"
+      :message="`Yakin ingin menghapus catatan loker &quot;${job.position}&quot; di &quot;${job.companyName}&quot;? Seluruh jadwal interview terkait juga akan ikut terhapus.`"
+      confirm-label="Ya, Hapus"
+      cancel-label="Batal"
+      variant="danger"
+      :loading="isDeleting"
+      @confirm="confirmDeleteJob"
+      @cancel="showDeleteConfirm = false"
+    />
   </div>
 </template>
-
