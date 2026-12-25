@@ -7,9 +7,16 @@ import { AuthenticatedUser, JwtTokenPayload } from '../../core/types/common.type
 import { ConflictError, UnauthorizedError, NotFoundError } from '../../core/errors/app.error';
 import { env } from '../../core/config/env';
 
+const BCRYPT_SALT_ROUNDS = 12;
+// Dummy hash dengan cost factor yang sama untuk mencegah timing-based user enumeration saat login
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(
+  'dummy_anti_enumeration_placeholder_9f2a1c',
+  BCRYPT_SALT_ROUNDS
+);
+
 export class AuthService implements IAuthService {
   private userRepository: IUserRepository;
-  private readonly saltRounds = 10;
+  private readonly saltRounds = BCRYPT_SALT_ROUNDS;
   private readonly jwtSecret: string;
   private readonly jwtExpiresIn: string;
 
@@ -49,16 +56,13 @@ export class AuthService implements IAuthService {
 
   public async login(dto: LoginDTO): Promise<AuthResult> {
     const user = await this.userRepository.findByEmail(dto.email);
-    if (!user) {
-      throw new UnauthorizedError('Email atau password salah.');
-    }
+    const targetHash = user ? user.passwordHash : DUMMY_PASSWORD_HASH;
 
-    if (!user.isActive) {
-      throw new UnauthorizedError('Akun Anda dinonaktifkan. Hubungi admin.');
-    }
+    // Selalu jalankan bcrypt.compare agar waktu respons konsisten (anti-timing enumeration)
+    const isMatch = await bcrypt.compare(dto.password, targetHash);
 
-    const isMatch = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!isMatch) {
+    // Gunakan satu pesan generik untuk email tidak terdaftar, password salah, maupun akun nonaktif
+    if (!user || !isMatch || !user.isActive) {
       throw new UnauthorizedError('Email atau password salah.');
     }
 
@@ -103,4 +107,3 @@ export class AuthService implements IAuthService {
     return jwt.sign(payload, this.jwtSecret, options);
   }
 }
-

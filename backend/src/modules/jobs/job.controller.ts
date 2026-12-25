@@ -15,11 +15,11 @@ export class JobController {
     next: NextFunction
   ): Promise<void> => {
     try {
-      const jobs = await this.jobService.getJobs(req.user!.id, req.query);
+      const result = await this.jobService.getJobs(req.user!.id, req.query);
       res.status(200).json({
         status: 'success',
         message: 'Daftar lowongan kerja berhasil diambil',
-        data: { total: jobs.length, jobs },
+        data: result,
       });
     } catch (error) {
       next(error);

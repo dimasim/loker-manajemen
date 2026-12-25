@@ -1,7 +1,16 @@
-import { PrismaClient, JobApplication, ApplicationStatus, Prisma } from '@prisma/client';
-import { IJobRepository, JobWithRelations } from './job.interface';
+import { PrismaClient, ApplicationStatus, Prisma } from '@prisma/client';
+import { IJobRepository, JobListResult, JobWithRelations } from './job.interface';
 import { CreateJobDTO, UpdateJobDTO, JobQueryDTO } from './job.schema';
 import { DatabaseClient } from '../../core/database/prisma.client';
+
+const JOB_RELATIONS_INCLUDE = {
+  platform: {
+    select: { id: true, name: true, url: true },
+  },
+  interviews: {
+    orderBy: { scheduledAt: 'asc' as const },
+  },
+} satisfies Prisma.JobApplicationInclude;
 
 export class JobRepository implements IJobRepository {
   private prisma: PrismaClient;
@@ -10,7 +19,7 @@ export class JobRepository implements IJobRepository {
     this.prisma = prismaInstance || DatabaseClient.getInstance();
   }
 
-  public async findAll(userId: string, query?: JobQueryDTO): Promise<JobWithRelations[]> {
+  public async findAll(userId: string, query?: JobQueryDTO): Promise<JobListResult> {
     const where: Prisma.JobApplicationWhereInput = {
       userId,
     };
@@ -35,45 +44,73 @@ export class JobRepository implements IJobRepository {
       ];
     }
 
-    return this.prisma.jobApplication.findMany({
+    const isPaginated = query?.page !== undefined || query?.limit !== undefined;
+    if (isPaginated) {
+      const page = query?.page ?? 1;
+      const limit = query?.limit ?? 20;
+      const skip = (page - 1) * limit;
+
+      const [total, jobs] = await this.prisma.$transaction([
+        this.prisma.jobApplication.count({ where }),
+        this.prisma.jobApplication.findMany({
+          where,
+          include: JOB_RELATIONS_INCLUDE,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        }),
+      ]);
+
+      return {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+        jobs,
+      };
+    }
+
+    const jobs = await this.prisma.jobApplication.findMany({
       where,
-      include: {
-        platform: {
-          select: { id: true, name: true, url: true },
-        },
-        interviews: {
-          orderBy: { scheduledAt: 'asc' },
-        },
-      },
+      include: JOB_RELATIONS_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
+
+    return {
+      total: jobs.length,
+      jobs,
+    };
   }
 
   public async findById(userId: string, id: string): Promise<JobWithRelations | null> {
     return this.prisma.jobApplication.findFirst({
       where: { id, userId },
-      include: {
-        platform: {
-          select: { id: true, name: true, url: true },
-        },
-        interviews: {
-          orderBy: { scheduledAt: 'asc' },
-        },
-      },
+      include: JOB_RELATIONS_INCLUDE,
     });
   }
 
-  public async create(userId: string, data: CreateJobDTO): Promise<JobApplication> {
+  public async existsById(userId: string, id: string): Promise<boolean> {
+    const found = await this.prisma.jobApplication.findFirst({
+      where: { id, userId },
+      select: { id: true },
+    });
+    return Boolean(found);
+  }
+
+  public async create(userId: string, data: CreateJobDTO): Promise<JobWithRelations> {
     return this.prisma.jobApplication.create({
       data: {
         userId,
         companyName: data.companyName.trim(),
         position: data.position.trim(),
         jobUrl: data.jobUrl || null,
-        platformId: data.platformId || null,
+        platformId: data.platformId ?? null,
         location: data.location || null,
         workType: data.workType,
-        expectedSalary: data.expectedSalary ? new Prisma.Decimal(data.expectedSalary) : null,
+        expectedSalary:
+          data.expectedSalary !== undefined && data.expectedSalary !== null
+            ? new Prisma.Decimal(data.expectedSalary)
+            : null,
         status: data.status,
         appliedDate: data.appliedDate ? new Date(data.appliedDate) : null,
         deadline: data.deadline ? new Date(data.deadline) : null,
@@ -81,9 +118,7 @@ export class JobRepository implements IJobRepository {
         hrContact: data.hrContact || null,
         notes: data.notes || null,
       },
-      include: {
-        platform: true,
-      },
+      include: JOB_RELATIONS_INCLUDE,
     });
   }
 
@@ -91,25 +126,18 @@ export class JobRepository implements IJobRepository {
     userId: string,
     id: string,
     data: UpdateJobDTO
-  ): Promise<JobApplication | null> {
-    // Pastikan milik akun ini dulu
-    const exists = await this.prisma.jobApplication.findFirst({
-      where: { id, userId },
-    });
-    if (!exists) return null;
-
-    const updateData: Prisma.JobApplicationUpdateInput = {};
+  ): Promise<JobWithRelations | null> {
+    const updateData: Prisma.JobApplicationUncheckedUpdateManyInput = {};
 
     if (data.companyName !== undefined) updateData.companyName = data.companyName.trim();
     if (data.position !== undefined) updateData.position = data.position.trim();
     if (data.jobUrl !== undefined) updateData.jobUrl = data.jobUrl || null;
-    if (data.platformId !== undefined) {
-      updateData.platform = data.platformId ? { connect: { id: data.platformId } } : { disconnect: true };
-    }
+    if (data.platformId !== undefined) updateData.platformId = data.platformId ?? null;
     if (data.location !== undefined) updateData.location = data.location || null;
     if (data.workType !== undefined) updateData.workType = data.workType;
     if (data.expectedSalary !== undefined) {
-      updateData.expectedSalary = data.expectedSalary ? new Prisma.Decimal(data.expectedSalary) : null;
+      updateData.expectedSalary =
+        data.expectedSalary !== null ? new Prisma.Decimal(data.expectedSalary) : null;
     }
     if (data.status !== undefined) updateData.status = data.status;
     if (data.appliedDate !== undefined) {
@@ -122,51 +150,53 @@ export class JobRepository implements IJobRepository {
     if (data.hrContact !== undefined) updateData.hrContact = data.hrContact || null;
     if (data.notes !== undefined) updateData.notes = data.notes || null;
 
-    return this.prisma.jobApplication.update({
-      where: { id },
+    // Update atomik dengan filter kepemilikan userId (menghindari TOCTOU)
+    const updated = await this.prisma.jobApplication.updateMany({
+      where: { id, userId },
       data: updateData,
-      include: {
-        platform: true,
-      },
     });
+
+    if (updated.count === 0) return null;
+
+    return this.findById(userId, id);
   }
 
   public async updateStatus(
     userId: string,
     id: string,
     status: ApplicationStatus
-  ): Promise<JobApplication | null> {
-    const exists = await this.prisma.jobApplication.findFirst({
-      where: { id, userId },
-    });
-    if (!exists) return null;
+  ): Promise<JobWithRelations | null> {
+    if (status === ApplicationStatus.APPLIED) {
+      // Isi appliedDate secara atomik hanya bila sebelumnya masih null
+      const withAppliedDate = await this.prisma.jobApplication.updateMany({
+        where: { id, userId, appliedDate: null },
+        data: { status, appliedDate: new Date() },
+      });
 
-    // Jika diubah menjadi APPLIED dan appliedDate belum diisi, otomatis isi tanggal sekarang
-    const updateData: Prisma.JobApplicationUpdateInput = { status };
-    if (status === ApplicationStatus.APPLIED && !exists.appliedDate) {
-      updateData.appliedDate = new Date();
+      if (withAppliedDate.count === 0) {
+        const withoutAppliedDate = await this.prisma.jobApplication.updateMany({
+          where: { id, userId },
+          data: { status },
+        });
+        if (withoutAppliedDate.count === 0) return null;
+      }
+    } else {
+      const updated = await this.prisma.jobApplication.updateMany({
+        where: { id, userId },
+        data: { status },
+      });
+      if (updated.count === 0) return null;
     }
 
-    return this.prisma.jobApplication.update({
-      where: { id },
-      data: updateData,
-      include: {
-        platform: true,
-      },
-    });
+    return this.findById(userId, id);
   }
 
   public async delete(userId: string, id: string): Promise<boolean> {
-    const exists = await this.prisma.jobApplication.findFirst({
+    const deleted = await this.prisma.jobApplication.deleteMany({
       where: { id, userId },
     });
-    if (!exists) return false;
 
-    await this.prisma.jobApplication.delete({
-      where: { id },
-    });
-
-    return true;
+    return deleted.count > 0;
   }
 
   public async countByStatus(userId: string): Promise<Record<string, number>> {
@@ -184,4 +214,3 @@ export class JobRepository implements IJobRepository {
     return result;
   }
 }
-

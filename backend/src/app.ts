@@ -1,5 +1,6 @@
 import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import { env } from './core/config/env';
 import { authRouter } from './modules/auth/auth.routes';
 import { platformRouter } from './modules/platforms/platform.routes';
@@ -21,6 +22,7 @@ export class App {
     // Percayai 1 hop reverse proxy (Nginx) agar IP asli klien terbaca untuk rate limiting
     this.app.set('trust proxy', 1);
     this.app.disable('x-powered-by');
+    this.app.use(helmet());
     this.app.use(
       cors({
         origin: env.CORS_ORIGINS.length > 0 ? env.CORS_ORIGINS : false,
@@ -31,15 +33,9 @@ export class App {
   }
 
   private configureRoutes(): void {
-    // Healthcheck
-    this.app.get('/api/health', (req: Request, res: Response) => {
-      res.status(200).json({
-        status: 'ok',
-        service: 'loker-tracker-backend',
-        architecture: 'Modular OOP (Domain-Driven Modules)',
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-      });
+    // Healthcheck minimal (tanpa membocorkan metadata internal server)
+    this.app.get('/api/health', (_req: Request, res: Response) => {
+      res.status(200).json({ status: 'ok' });
     });
 
     // Domain Modules

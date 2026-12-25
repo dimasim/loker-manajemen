@@ -4,7 +4,7 @@ import { CreateInterviewDTO, UpdateInterviewDTO } from './interview.schema';
 export interface IInterviewRepository {
   findByJobId(userId: string, applicationId: string): Promise<Interview[]>;
   findById(userId: string, id: string): Promise<Interview | null>;
-  create(userId: string, data: CreateInterviewDTO): Promise<Interview>;
+  create(data: CreateInterviewDTO): Promise<Interview>;
   update(userId: string, id: string, data: UpdateInterviewDTO): Promise<Interview | null>;
   delete(userId: string, id: string): Promise<boolean>;
 }
@@ -15,4 +15,3 @@ export interface IInterviewService {
   updateInterview(userId: string, id: string, dto: UpdateInterviewDTO): Promise<Interview>;
   deleteInterview(userId: string, id: string): Promise<void>;
 }
-

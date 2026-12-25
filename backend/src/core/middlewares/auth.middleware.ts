@@ -18,7 +18,11 @@ export class AuthMiddleware {
 
       const decoded = jwt.verify(token, env.JWT_SECRET, {
         algorithms: ['HS256'],
-      }) as JwtTokenPayload;
+      }) as Partial<JwtTokenPayload>;
+
+      if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string') {
+        throw new UnauthorizedError('Token tidak valid.');
+      }
 
       const prisma = DatabaseClient.getInstance();
       const user = await prisma.user.findUnique({

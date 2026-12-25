@@ -1,11 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
-import { AnyZodObject, ZodError } from 'zod';
+import { ZodTypeAny, ZodError } from 'zod';
+
+export type ValidationTarget = 'body' | 'query' | 'params';
 
 export class ValidationMiddleware {
-  public static validate(schema: AnyZodObject) {
+  public static validate(schema: ZodTypeAny, target: ValidationTarget = 'body') {
     return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       try {
-        req.body = await schema.parseAsync(req.body);
+        const parsed = await schema.parseAsync(req[target]);
+        (req as unknown as Record<ValidationTarget, unknown>)[target] = parsed;
         next();
       } catch (error) {
         if (error instanceof ZodError) {
@@ -14,7 +17,7 @@ export class ValidationMiddleware {
             message: err.message,
           }));
           res.status(400).json({
-            status: 'error',
+            status: 'fail',
             message: 'Validasi input gagal',
             errors,
           });
@@ -25,4 +28,3 @@ export class ValidationMiddleware {
     };
   }
 }
-

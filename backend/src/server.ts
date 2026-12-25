@@ -3,22 +3,39 @@ import app from './app';
 import { DatabaseClient } from './core/database/prisma.client';
 
 const PORT = env.PORT;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 [Backend] Server berjalan di http://localhost:${PORT}`);
-  console.log(`🏛️ [Backend] Arsitektur: Modular OOP dengan Clean Dependency Injection`);
   console.log(`🩺 [Backend] Healthcheck : http://localhost:${PORT}/api/health`);
   console.log(`🔐 [Backend] Auth Module : http://localhost:${PORT}/api/auth`);
 });
 
-// Graceful Shutdown
-const handleGracefulShutdown = async (signal: string) => {
+let isShuttingDown = false;
+
+// Graceful Shutdown dengan batas waktu maksimum 10 detik
+const handleGracefulShutdown = (signal: string) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
   console.log(`\n🛑 Menerima sinyal ${signal}. Memulai proses graceful shutdown...`);
+
+  const forceExitTimer = setTimeout(() => {
+    console.error('⚠️ Graceful shutdown melebihi batas waktu (10s). Memaksa proses berhenti.');
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  forceExitTimer.unref();
+
   server.close(async () => {
     console.log('🔒 HTTP Server ditutup.');
-    await DatabaseClient.disconnect();
-    console.log('📦 Koneksi database PostgreSQL ditutup.');
-    process.exit(0);
+    try {
+      await DatabaseClient.disconnect();
+      console.log('📦 Koneksi database PostgreSQL ditutup.');
+      process.exit(0);
+    } catch (error) {
+      console.error('❌ Gagal menutup koneksi database:', error);
+      process.exit(1);
+    }
   });
 };
 

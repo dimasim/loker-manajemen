@@ -1,4 +1,4 @@
-import { PrismaClient, Interview } from '@prisma/client';
+import { PrismaClient, Interview, Prisma } from '@prisma/client';
 import { IInterviewRepository } from './interview.interface';
 import { CreateInterviewDTO, UpdateInterviewDTO } from './interview.schema';
 import { DatabaseClient } from '../../core/database/prisma.client';
@@ -29,15 +29,7 @@ export class InterviewRepository implements IInterviewRepository {
     });
   }
 
-  public async create(userId: string, data: CreateInterviewDTO): Promise<Interview> {
-    // Validasi kepemilikan lowongan kerja terlebih dahulu
-    const job = await this.prisma.jobApplication.findFirst({
-      where: { id: data.applicationId, userId },
-    });
-    if (!job) {
-      throw new Error('JOB_NOT_FOUND_OR_FORBIDDEN');
-    }
-
+  public async create(data: CreateInterviewDTO): Promise<Interview> {
     return this.prisma.interview.create({
       data: {
         applicationId: data.applicationId,
@@ -56,31 +48,37 @@ export class InterviewRepository implements IInterviewRepository {
     id: string,
     data: UpdateInterviewDTO
   ): Promise<Interview | null> {
-    const existing = await this.findById(userId, id);
-    if (!existing) return null;
+    const updateData: Prisma.InterviewUpdateManyMutationInput = {};
 
-    return this.prisma.interview.update({
-      where: { id },
-      data: {
-        stage: data.stage,
-        scheduledAt: data.scheduledAt ? new Date(data.scheduledAt) : undefined,
-        meetingLink: data.meetingLink !== undefined ? data.meetingLink || null : undefined,
-        interviewer: data.interviewer !== undefined ? data.interviewer || null : undefined,
-        notes: data.notes !== undefined ? data.notes || null : undefined,
-        isDone: data.isDone !== undefined ? data.isDone : undefined,
+    if (data.stage !== undefined) updateData.stage = data.stage;
+    if (data.scheduledAt !== undefined) updateData.scheduledAt = new Date(data.scheduledAt);
+    if (data.meetingLink !== undefined) updateData.meetingLink = data.meetingLink || null;
+    if (data.interviewer !== undefined) updateData.interviewer = data.interviewer || null;
+    if (data.notes !== undefined) updateData.notes = data.notes || null;
+    if (data.isDone !== undefined) updateData.isDone = data.isDone;
+
+    // Update atomik dengan filter relasi kepemilikan userId (menghindari TOCTOU)
+    const updated = await this.prisma.interview.updateMany({
+      where: {
+        id,
+        application: { userId },
       },
+      data: updateData,
     });
+
+    if (updated.count === 0) return null;
+
+    return this.findById(userId, id);
   }
 
   public async delete(userId: string, id: string): Promise<boolean> {
-    const existing = await this.findById(userId, id);
-    if (!existing) return false;
-
-    await this.prisma.interview.delete({
-      where: { id },
+    const deleted = await this.prisma.interview.deleteMany({
+      where: {
+        id,
+        application: { userId },
+      },
     });
 
-    return true;
+    return deleted.count > 0;
   }
 }
-
