@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { useJobStore } from '../stores/job.store';
 import { ApplicationStatus, InterviewStage } from '../types/job.types';
+import { safeUrl } from '../../../core/utils/url.util';
 import {
   X,
   ExternalLink,
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 
 const jobStore = useJobStore();
 const job = jobStore.selectedJob;
+const safeJobUrl = computed(() => safeUrl(job?.jobUrl));
 
 // Form interview
 const showAddInterview = ref<boolean>(false);
@@ -110,17 +112,17 @@ const formatDateTime = (dateStr: string) => {
       <div class="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
         <!-- Direct External Link Banner -->
         <div
-          v-if="job.jobUrl"
+          v-if="safeJobUrl"
           class="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/50 flex items-center justify-between gap-4"
         >
           <div class="min-w-0">
             <div class="text-xs font-semibold text-indigo-900 dark:text-indigo-300">Tautan Postingan Loker Asli</div>
             <div class="text-xs text-indigo-700 dark:text-indigo-400 truncate font-mono mt-0.5">
-              {{ job.jobUrl }}
+              {{ safeJobUrl }}
             </div>
           </div>
           <a
-            :href="job.jobUrl"
+            :href="safeJobUrl"
             target="_blank"
             rel="noopener noreferrer"
             class="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow transition flex-shrink-0"
@@ -298,8 +300,8 @@ const formatDateTime = (dateStr: string) => {
 
               <div class="flex items-center space-x-2 flex-shrink-0">
                 <a
-                  v-if="iv.meetingLink"
-                  :href="iv.meetingLink"
+                  v-if="safeUrl(iv.meetingLink)"
+                  :href="safeUrl(iv.meetingLink)!"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow transition"

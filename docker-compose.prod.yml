@@ -52,7 +52,10 @@ services:
     command: ["sh", "-c", "npx prisma migrate deploy"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER wajib diisi di .env.production}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi di .env.production}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB wajib diisi di .env.production}?schema=public
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-Administrator}
     networks:
       - loker_prod_network
     depends_on:

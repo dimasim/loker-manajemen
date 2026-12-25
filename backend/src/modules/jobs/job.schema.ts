@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ApplicationStatus, WorkType } from '@prisma/client';
+import { optionalHttpUrlSchema } from '../../core/utils/url.schema';
 
 export const createJobSchema = z.object({
   companyName: z
@@ -10,11 +11,7 @@ export const createJobSchema = z.object({
     .string({ required_error: 'Posisi/jabatan yang dilamar wajib diisi' })
     .min(1, 'Posisi tidak boleh kosong')
     .max(150, 'Posisi maksimal 150 karakter'),
-  jobUrl: z
-    .string()
-    .url('Format tautan (URL) lowongan tidak valid')
-    .optional()
-    .or(z.literal('')),
+  jobUrl: optionalHttpUrlSchema('Format tautan (URL) lowongan tidak valid'),
   platformId: z.number().int().positive().optional().nullable(),
   location: z.string().max(100).optional().nullable(),
   workType: z.nativeEnum(WorkType).default(WorkType.REMOTE),

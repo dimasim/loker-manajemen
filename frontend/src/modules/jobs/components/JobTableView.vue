@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useJobStore } from '../stores/job.store';
 import { JobApplication, ApplicationStatus } from '../types/job.types';
+import { safeUrl } from '../../../core/utils/url.util';
 import { ExternalLink, Building2, Calendar, MapPin, DollarSign, Trash2 } from 'lucide-vue-next';
 
 const emit = defineEmits<{
@@ -122,8 +123,8 @@ const formatDate = (dateStr?: string | null) => {
             <td class="py-3.5 px-4 text-right" @click.stop>
               <div class="flex items-center justify-end space-x-2">
                 <a
-                  v-if="job.jobUrl"
-                  :href="job.jobUrl"
+                  v-if="safeUrl(job.jobUrl)"
+                  :href="safeUrl(job.jobUrl)!"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition"

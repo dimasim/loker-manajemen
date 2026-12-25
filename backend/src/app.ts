@@ -18,6 +18,8 @@ export class App {
   }
 
   private configureMiddlewares(): void {
+    // Percayai 1 hop reverse proxy (Nginx) agar IP asli klien terbaca untuk rate limiting
+    this.app.set('trust proxy', 1);
     this.app.disable('x-powered-by');
     this.app.use(
       cors({

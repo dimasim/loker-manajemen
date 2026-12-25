@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { JobApplication, ApplicationStatus } from '../types/job.types';
+import { safeUrl } from '../../../core/utils/url.util';
 import { ExternalLink, Building2, MapPin, DollarSign, Calendar, ChevronRight } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -51,8 +52,8 @@ const workTypeColors: Record<string, string> = {
       </div>
 
       <a
-        v-if="job.jobUrl"
-        :href="job.jobUrl"
+        v-if="safeUrl(job.jobUrl)"
+        :href="safeUrl(job.jobUrl)!"
         target="_blank"
         rel="noopener noreferrer"
         @click.stop

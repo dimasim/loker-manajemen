@@ -9,8 +9,8 @@ const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
 
-const email = ref<string>('dimas@test.com');
-const password = ref<string>('password123');
+const email = ref<string>('');
+const password = ref<string>('');
 const errorMessage = ref<string>('');
 
 const handleLogin = async () => {

@@ -27,15 +27,12 @@ export class AuthService implements IAuthService {
 
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
-    // Pengguna pertama otomatis menjadi ADMIN, berikutnya USER
-    const totalUsers = await this.userRepository.count();
-    const role: RoleType = totalUsers === 0 ? RoleType.ADMIN : RoleType.USER;
-
+    // Registrasi publik selalu mendapat role USER (ADMIN dibuat via seed / CLI)
     const newUser = await this.userRepository.create({
       fullName: dto.fullName,
       email: dto.email,
       passwordHash,
-      role,
+      role: RoleType.USER,
     });
 
     const authenticatedUser: AuthenticatedUser = {
